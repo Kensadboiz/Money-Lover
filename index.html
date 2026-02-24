@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>QUẢN LÝ TIỀN QUÁN</title>
+
+<style>
+:root{
+--green:#187a3c;
+--greenSoft:#23a455;
+--bg:#f4fff7;
+--card:#ffffff;
+--text:#222;
+--shadow:0 10px 30px rgba(0,0,0,0.08);
+}
+body{margin:0;font-family:Segoe UI;background:var(--bg);color:var(--text);transition:.3s;}
+.dark{--bg:#0f1f17;--card:#1b2e22;--text:#f1f1f1;}
+header{background:var(--green);color:white;padding:18px 25px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;}
+.logo {height: 100px;width: auto;object-fit: contain; }
+button{padding:8px 14px;border-radius:14px;border:none;background:var(--greenSoft);color:white;font-weight:600;cursor:pointer;}
+input[type="date"]{padding:7px 14px;border-radius:20px;border:none;}
+.container{display:flex;gap:25px;padding:25px;flex-wrap:wrap;}
+.left{flex:2;min-width:650px;}
+.right{flex:1;min-width:380px;}
+.card{background:var(--card);border-radius:20px;padding:20px;box-shadow:var(--shadow);margin-bottom:20px;}
+table{width:100%;border-collapse:collapse;}
+th{background:var(--green);color:white;padding:12px;font-size:14px;}
+td{padding:8px;border-bottom:1px solid #eee;text-align:center;}
+input.money{width:100%;padding:7px;border-radius:10px;border:1px solid #ccc;text-align:right;}
+.summary-row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px dashed #ccc;font-size:14px;}
+.title{text-align:center;font-weight:bold;margin-bottom:12px;color:var(--green);}
+.negative{color:red;font-weight:bold;}
+.positive{color:#23a455;font-weight:bold;}
+
+@media print{button,input[type="date"]{display:none;}body{background:white;}}
+</style>
+</head>
+<body>
+
+<header>
+<div class="logo-wrap">
+    <img src="logo.png" class="logo">
+    <div class="logo-text">QUẢN LÝ TIỀN QUÁN</div>
+</div>
+<div>
+<input type="date" id="datePicker">
+<button onclick="addRow()">+ Thêm</button>
+<button onclick="exportExcel()">Xuất Excel</button>
+<button onclick="window.print()">In</button>
+<button onclick="toggleDark()">🌙</button>
+</div>
+</header>
+
+<div class="container">
+<div class="left">
+<div class="card">
+<table id="table">
+<thead>
+<tr>
+<th>STT</th>
+<th>Nội dung</th>
+<th>Thu TM</th>
+<th>Thu CK</th>
+<th>Chi TM</th>
+<th>Chi CK</th>
+</tr>
+</thead>
+<tbody></tbody>
+</table>
+</div>
+</div>
+
+<div class="right">
+<div class="card">
+<div class="title">TỔNG HỢP</div>
+<div id="summary"></div>
+<hr>
+<div class="summary-row">
+<span>Tiền mặt thực tế</span>
+<input id="realCash" class="money">
+</div>
+<div class="summary-row">
+<span>Tiền CK thực tế</span>
+<input id="realCK" class="money">
+</div>
+<hr>
+<div id="difference"></div>
+</div>
+</div>
+</div>
+
+<script>
+const f=new Intl.NumberFormat('vi-VN');
+const datePicker=document.getElementById("datePicker");
+datePicker.value=new Date().toISOString().split("T")[0];
+
+function storageKey(){
+return "money_data_"+datePicker.value;
+}
+
+function getData(){
+return JSON.parse(localStorage.getItem(storageKey())||'{"rows":[],"realCash":0,"realCK":0}');
+}
+
+function saveData(data){
+localStorage.setItem(storageKey(),JSON.stringify(data));
+}
+
+function formatDisplay(num){
+return num?f.format(num)+" đ":"";
+}
+
+function parseInput(input){
+let raw=input.value.replace(/\D/g,'');
+if(raw===""){input.dataset.value=0;return 0;}
+
+if(!input.dataset.lock){
+let num=parseInt(raw)*1000;
+input.dataset.lock="1";
+input.dataset.value=num;
+input.value=formatDisplay(num);
+return num;
+}else{
+let num=parseInt(raw);
+input.dataset.value=num;
+input.value=formatDisplay(num);
+return num;
+}
+}
+
+function addRow(data=null){
+let tb=document.querySelector("#table tbody");
+let row=tb.insertRow();
+let stt=tb.rows.length;
+row.innerHTML=`
+<td>${stt}</td>
+<td><input value="${data?.note||""}"></td>
+<td><input class="money"></td>
+<td><input class="money"></td>
+<td><input class="money"></td>
+<td><input class="money"></td>
+`;
+
+let inputs=row.querySelectorAll("input.money");
+
+["thuM","thuCK","chiM","chiCK"].forEach((k,i)=>{
+let val=data?data[k]:0;
+if(val){
+inputs[i].dataset.value=val;
+inputs[i].dataset.lock="1";
+inputs[i].value=formatDisplay(val);
+}
+inputs[i].onblur=function(){parseInput(this);updateAndSave();}
+});
+}
+
+function update(){
+let rows=document.querySelectorAll("#table tbody tr");
+let thuM=0,thuCK=0,chiM=0,chiCK=0;
+let data={rows:[]};
+
+rows.forEach(r=>{
+let note=r.cells[1].children[0].value;
+let inputs=r.querySelectorAll("input.money");
+let rowData={
+note,
+thuM:parseInt(inputs[0].dataset.value||0),
+thuCK:parseInt(inputs[1].dataset.value||0),
+chiM:parseInt(inputs[2].dataset.value||0),
+chiCK:parseInt(inputs[3].dataset.value||0)
+};
+data.rows.push(rowData);
+thuM+=rowData.thuM;
+thuCK+=rowData.thuCK;
+chiM+=rowData.chiM;
+chiCK+=rowData.chiCK;
+});
+
+let phaiM=thuM-chiM;
+let phaiCK=thuCK-chiCK;
+let tongPhai=phaiM+phaiCK;
+let tongChi=chiM+chiCK;
+
+let realM=parseInt(document.getElementById("realCash").dataset.value||0);
+let realCK=parseInt(document.getElementById("realCK").dataset.value||0);
+
+data.realCash=realM;
+data.realCK=realCK;
+
+saveData(data);
+
+let tongReal=realM+realCK;
+let diffM=realM-phaiM;
+let diffCK=realCK-phaiCK;
+let tongDiff=tongReal-tongPhai;
+
+function status(v){if(v>0)return"DƯ";if(v<0)return"THIẾU";return"OK";}
+
+document.getElementById("summary").innerHTML=`
+<div class="summary-row"><span>Tổng tiền mặt</span><span>${formatDisplay(thuM)}</span></div>
+<div class="summary-row"><span>Tổng tiền CK</span><span>${formatDisplay(thuCK)}</span></div>
+<div class="summary-row"><b>Tổng doanh thu</b><span>${formatDisplay(thuM+thuCK)}</span></div>
+<div class="summary-row"><b>Tổng chi</b><span>${formatDisplay(tongChi)}</span></div>
+<hr>
+<div class="summary-row"><b>Tiền mặt phải có</b><span>${formatDisplay(phaiM)}</span></div>
+<div class="summary-row"><b>Tiền CK phải có</b><span>${formatDisplay(phaiCK)}</span></div>
+<div class="summary-row"><b>Tổng tiền phải có</b><span>${formatDisplay(tongPhai)}</span></div>
+<div class="summary-row"><b>Tổng tiền thực tế</b><span>${formatDisplay(tongReal)}</span></div>
+<div class="summary-row"><b>Tổng chênh lệch</b><span class="${tongDiff<0?'negative':'positive'}">${formatDisplay(tongDiff)}</span></div>
+`;
+
+document.getElementById("difference").innerHTML=`
+<div class="summary-row">
+<span>Chênh lệch tiền mặt</span>
+<span class="${diffM<0?'negative':'positive'}">${formatDisplay(diffM)} (${status(diffM)})</span>
+</div>
+<div class="summary-row">
+<span>Chênh lệch CK</span>
+<span class="${diffCK<0?'negative':'positive'}">${formatDisplay(diffCK)} (${status(diffCK)})</span>
+</div>
+`;
+}
+
+function updateAndSave(){update();}
+
+function load(){
+document.querySelector("#table tbody").innerHTML="";
+let data=getData();
+data.rows.forEach(r=>addRow(r));
+
+if(data.realCash){
+let el=document.getElementById("realCash");
+el.dataset.value=data.realCash;
+el.dataset.lock="1";
+el.value=formatDisplay(data.realCash);
+}
+if(data.realCK){
+let el=document.getElementById("realCK");
+el.dataset.value=data.realCK;
+el.dataset.lock="1";
+el.value=formatDisplay(data.realCK);
+}
+update();
+}
+
+datePicker.addEventListener("change",load);
+
+document.getElementById("realCash").onblur=function(){parseInput(this);update();}
+document.getElementById("realCK").onblur=function(){parseInput(this);update();}
+
+function toggleDark(){document.body.classList.toggle("dark");}
+function exportExcel(){
+let table=document.getElementById("table").outerHTML;
+let blob=new Blob([table],{type:"application/vnd.ms-excel"});
+let a=document.createElement("a");
+a.href=URL.createObjectURL(blob);
+a.download="quan-ly-tien-full-pro.xls";
+a.click();
+}
+
+load();
+</script>
+</body>
+</html>
